@@ -285,7 +285,7 @@ else{
     doc["Heartbeat"] = uuidS;
     String hb;
     serializeJson(doc,hb);
-    hb.concat("\n");
+    hb.concat("\r\n");
     Remote.print(hb);
   }
 }
