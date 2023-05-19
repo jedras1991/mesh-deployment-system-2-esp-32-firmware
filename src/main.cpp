@@ -283,7 +283,9 @@ else{
     StaticJsonDocument<64> doc;
 
     doc["Heartbeat"] = uuidS;
-
-    serializeJson(doc, Remote);
+    String hb;
+    serializeJson(doc,hb);
+    hb.concat("\n");
+    Remote.print(hb);
   }
 }
