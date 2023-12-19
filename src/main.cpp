@@ -1,5 +1,4 @@
 #include <Arduino.h>
-#include <ESP32Servo.h>
 #include <map>
 #include <stdlib.h>
 #include <Preferences.h>
@@ -42,23 +41,48 @@
 
 */
 
+#if CONFIG_FREERTOS_UNICORE
+static const BaseType_t app_cpu = 0;
+#else
+static const BaseType_t app_cpu = 1;
+#endif
+
 // All pin numbers are allowed, but only pins 2,4,12-19,21-23,25-27,32-33 are recommended.
-#define SERVO_L_PIN 13
-#define SERVO_R_PIN 12
+const uint16_t MOT_L_PIN_A1 {13};
+const uint16_t MOT_L_PIN_A2 {12};
 
-// max nad min pulse width in microseconds
-#define SERVO_L_MIN 1400
-#define SERVO_L_MAX 2500
+const uint16_t MOT_L_PIN_B1 {13};
+const uint16_t MOT_L_PIN_B2 {12};
 
-#define SERVO_R_MIN 500
-#define SERVO_R_MAX 2500
+const uint16_t ENDSTOP_L_TOP {15};
+const uint16_t ENDSTOP_L_BOT {16};
 
-// angles in degrees for rack open/closed
-#define SERVO_L_OPEN 1400
-#define SERVO_L_CLOSED 2500
+const uint16_t MOT_R_PIN_A1 {13};
+const uint16_t MOT_R_PIN_A2 {12};
 
-#define SERVO_R_OPEN 500
-#define SERVO_R_CLOSED 2500
+const uint16_t MOT_R_PIN_B1{13};
+const uint16_t MOT_R_PIN_B2{12};
+
+const uint16_t ENDSTOP_R_TOP{15};
+const uint16_t ENDSTOP_R_BOT{16};
+
+const uint16_t STEPS_PER_ROT{200};
+const uint16_t SCREW_PITCH{1}       // mm
+const uint16_t MOVEMENT_LENGTH{200} // mm
+
+const uint16_t MOTOR_STEPS 200;
+const uint16_t MICROSTEPS 16;
+
+const uint16_t DIR 8;
+const uint16_t STEP 9;
+const uint16_t SLEEP 13 ;
+
+// const uint16_t MODE0 10
+// const uint16_t MODE1 11
+// const uint16_t MODE2 12
+
+
+
 
 // #define BTSERIAL;
 
@@ -68,115 +92,87 @@ HardwareSerial Remote = BTSerial;
 HardwareSerial Remote = Serial;
 #endif
 
-Servo servoLeft;
-Servo servoRight;
-
 std::string command;
 
 std::map<std::string, void (*)()> commandToCallbackMap;
 
-const char terminator = '\n';
 
 Preferences flash;
 
-const char *flash_L_Pos = "L_POS";
-const char *flash_R_Pos = "R_POS";
 
 String uuidS;
 
-// Generally, you should use "unsigned long" for variables that hold time
-// The value will quickly become too large for an int to store
-unsigned long previousMillis = 0; // will store last time LED was updated
-
-// constants won't change:
-const long interval = 1000; // interval at which to blink (milliseconds)
-
-void servoLSetCallback()
+void sendHeartBeat(void *parameter)
 {
-  std::string command;
-  char terminator = 'm';
-  command.assign((Remote.readStringUntil(terminator)).c_str());
+  Remote.print("Send running on core: ");
+  Remote.print(xPortGetCoreID());
+  Remote.print(" with priority: ");
+  Remote.println(uxTaskPriorityGet(NULL));
 
-  uint16_t value = std::stoi(command);
-  Remote.print("Setting servo L to: ");
-  Remote.println(command.c_str());
-  servoLeft.write(value);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_L_Pos, value);
-  flash.end();
+  StaticJsonDocument<64> doc;
+  while (1)
+  {
+
+    doc["Heartbeat"] = uuidS;
+    String hb;
+    serializeJson(doc, hb);
+    hb.concat("\r\n");
+    Remote.print(hb);
+    vTaskDelay(1000 / portTICK_PERIOD_MS);
+  }
 }
 
-void servoRSetCallback()
+void receiveCommands(void *parameter)
 {
-  std::string command;
-  char terminator = 'm';
-  command.assign((Remote.readStringUntil(terminator)).c_str());
+  Remote.print("Receive running on core: ");
+  Remote.print(xPortGetCoreID());
+  Remote.print(" with priority: ");
+  Remote.println(uxTaskPriorityGet(NULL));
 
-  uint16_t value = std::stoi(command);
-  Remote.print("Setting servo R to: ");
-  Remote.println(command.c_str());
-  servoRight.write(value);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_R_Pos, value);
-  flash.end();
-}
+  while ((1))
+  {
+    StaticJsonDocument<96> doc;
 
-void servoLSetCallback(int value)
-{
+    DeserializationError error = deserializeJson(doc, Remote);
+          Remote.println("TEST");
 
-  Remote.print("Setting servo L to: ");
-  Remote.println(value);
-  servoLeft.write(value);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_L_Pos, value);
-  flash.end();
-}
+    if (error)
+    {
+      Remote.print("deserializeJson() failed: ");
+      Remote.println(error.c_str());
+    }
+    else
+    {
+      JsonObject obj = doc.as<JsonObject>();
 
-void servoRSetCallback(int value)
-{
+      if (obj.containsKey("Open"))
+      {
+        bool Open_servoL = doc["Open"]["servoL"]; // false
+        bool Open_servoR = doc["Open"]["servoR"]; // false
+        Remote.print("OpenL: ");
+        Remote.println(Open_servoL);
+          Remote.print("OpenR: ");
+        Remote.println(Open_servoR);
+        // if (Open_servoL)
+        //   servoLOpenCallback();
+        // else
+        //   servoLCloseCallback();
 
-  Remote.print("Setting servo R to: ");
-  Remote.println(value);
-  servoRight.write(value);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_R_Pos, value);
-  flash.end();
-}
-
-void servoLOpenCallback()
-{
-  Remote.println("Opening servo L");
-  servoLeft.write(SERVO_L_OPEN);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_L_Pos, SERVO_L_OPEN);
-  flash.end();
-}
-
-void servoLCloseCallback()
-{
-  Remote.println("Closing servo L");
-  servoLeft.write(SERVO_L_CLOSED);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_L_Pos, SERVO_L_CLOSED);
-  flash.end();
-}
-
-void servoROpenCallback()
-{
-  Remote.println("Opening servo R");
-  servoRight.write(SERVO_R_OPEN);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_R_Pos, SERVO_R_OPEN);
-  flash.end();
-}
-
-void servoRCloseCallback()
-{
-  Remote.println("Closing servo R");
-  servoRight.write(SERVO_R_CLOSED);
-  flash.begin("ServosPos", false);
-  flash.putUInt(flash_R_Pos, SERVO_R_CLOSED);
-  flash.end();
+        // if (Open_servoR)
+        //   servoROpenCallback();
+        // else
+        //   servoRCloseCallback();
+      }
+      else if (obj.containsKey("PWM"))
+      {
+        // int PWM_servoL = doc["PWM"]["servoL"]; // 1234
+        // int PWM_servoR = doc["PWM"]["servoR"]; // 1234
+        // servoLSetCallback(PWM_servoL);
+        // servoRSetCallback(PWM_servoR);
+      }
+    }
+    
+  }
 }
 
 void setup()
@@ -201,91 +197,17 @@ void setup()
   Remote.print("UUID is:");
   Remote.println(uuidS);
 
-  servoLeft.attach(SERVO_L_PIN, SERVO_L_MIN, SERVO_L_MAX);
-  servoRight.attach(SERVO_R_PIN, SERVO_R_MIN, SERVO_R_MAX);
+  Remote.print("Setup and loop running on core: ");
+  Remote.print(xPortGetCoreID());
+  Remote.print(" with priority: ");
+  Remote.println(uxTaskPriorityGet(NULL));
 
-  flash.begin("ServosPos", true);
-  uint32_t servoLPos, servoRPos;
-  servoLPos = flash.getUInt(flash_L_Pos, SERVO_L_OPEN);
-  servoRPos = flash.getUInt(flash_R_Pos, SERVO_R_OPEN);
-  flash.end();
-  servoLeft.write((int)servoLPos);
-  servoRight.write((int)servoRPos);
-
-  commandToCallbackMap["OL"] = servoLOpenCallback;
-  commandToCallbackMap["CL"] = servoLCloseCallback;
-
-  commandToCallbackMap["OR"] = servoROpenCallback;
-  commandToCallbackMap["CR"] = servoRCloseCallback;
-
-  commandToCallbackMap["SL"] = servoLSetCallback;
-  commandToCallbackMap["SR"] = servoRSetCallback;
+  xTaskCreatePinnedToCore(sendHeartBeat, "sendHeartbeat", 2048, NULL, 2, NULL, app_cpu);
+  xTaskCreatePinnedToCore(receiveCommands, "receiveCommands", 2048, NULL, 1, NULL, app_cpu);
+  vTaskDelete(NULL);
 }
 
 void loop()
 {
-  // put your main code here, to run repeatedly:
 
-  // if (Remote.available())
-  // {
-
-  //   command.assign((Remote.readStringUntil(terminator)).c_str());
-  //   Remote.print("Your command is: ");
-  //   Remote.println(command.c_str());
-  //   commandToCallbackMap[command]();
-  // }
-
-  // Stream& input;
-
-  StaticJsonDocument<96> doc;
-
-  DeserializationError error = deserializeJson(doc, Remote);
-
-  if (error)
-  {
-    // Remote.print("deserializeJson() failed: ");
-    // Remote.println(error.c_str());
-   
-  }
-else{
-  JsonObject obj = doc.as<JsonObject>();
-
-  if (obj.containsKey("Open"))
-  {
-    bool Open_servoL = doc["Open"]["servoL"]; // false
-    bool Open_servoR = doc["Open"]["servoR"]; // false
-
-    if (Open_servoL)
-      servoLOpenCallback();
-    else
-      servoLCloseCallback();
-
-    if (Open_servoR)
-      servoROpenCallback();
-    else
-      servoRCloseCallback();
-  }
-  else if (obj.containsKey("PWM"))
-  {
-    int PWM_servoL = doc["PWM"]["servoL"]; // 1234
-    int PWM_servoR = doc["PWM"]["servoR"]; // 1234
-    servoLSetCallback(PWM_servoL);
-    servoRSetCallback(PWM_servoR);
-  }
-}
-  unsigned long currentMillis = millis();
-
-  if (currentMillis - previousMillis >= interval)
-  {
-    // save the last time you blinked the LED
-    previousMillis = currentMillis;
-
-    StaticJsonDocument<64> doc;
-
-    doc["Heartbeat"] = uuidS;
-    String hb;
-    serializeJson(doc,hb);
-    hb.concat("\r\n");
-    Remote.print(hb);
-  }
 }
