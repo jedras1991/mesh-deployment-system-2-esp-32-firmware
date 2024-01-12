@@ -4,6 +4,7 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <ESPRandom.h>
+#include "mesh_deploy.hpp"
 
 // UGV drawing for information on Mesh placement
 /*
@@ -47,42 +48,26 @@ static const BaseType_t app_cpu = 0;
 static const BaseType_t app_cpu = 1;
 #endif
 
+static const char *TAG = "Main";
+
 // All pin numbers are allowed, but only pins 2,4,12-19,21-23,25-27,32-33 are recommended.
-const uint16_t MOT_L_PIN_A1 {13};
-const uint16_t MOT_L_PIN_A2 {12};
 
-const uint16_t MOT_L_PIN_B1 {13};
-const uint16_t MOT_L_PIN_B2 {12};
-
-const uint16_t ENDSTOP_L_TOP {15};
-const uint16_t ENDSTOP_L_BOT {16};
-
-const uint16_t MOT_R_PIN_A1 {13};
-const uint16_t MOT_R_PIN_A2 {12};
-
-const uint16_t MOT_R_PIN_B1{13};
-const uint16_t MOT_R_PIN_B2{12};
+const uint16_t ENDSTOP_L_TOP{15};
+const uint16_t ENDSTOP_L_BOT{2};
 
 const uint16_t ENDSTOP_R_TOP{15};
 const uint16_t ENDSTOP_R_BOT{16};
 
 const uint16_t STEPS_PER_ROT{200};
-const uint16_t SCREW_PITCH{1}       // mm
-const uint16_t MOVEMENT_LENGTH{200} // mm
+const float SCREW_PITCH{0.8};        // mm
+const uint16_t MOVEMENT_LENGTH{120}; // mm
 
-const uint16_t MOTOR_STEPS 200;
-const uint16_t MICROSTEPS 16;
+const uint16_t MOTOR_STEPS{200};
+const uint16_t MICROSTEPS{1};
 
-const uint16_t DIR 8;
-const uint16_t STEP 9;
-const uint16_t SLEEP 13 ;
-
-// const uint16_t MODE0 10
-// const uint16_t MODE1 11
-// const uint16_t MODE2 12
-
-
-
+const uint16_t DIR{32};
+const uint16_t STEP{33};
+const uint16_t ENABLE{25};
 
 // #define BTSERIAL;
 
@@ -96,9 +81,8 @@ std::string command;
 
 std::map<std::string, void (*)()> commandToCallbackMap;
 
-
 Preferences flash;
-
+MeshDeployController mds;
 
 String uuidS;
 
@@ -124,54 +108,71 @@ void sendHeartBeat(void *parameter)
 
 void receiveCommands(void *parameter)
 {
-  Remote.print("Receive running on core: ");
-  Remote.print(xPortGetCoreID());
-  Remote.print(" with priority: ");
-  Remote.println(uxTaskPriorityGet(NULL));
+  ESP_LOGI(TAG, "Receive running on core: %i with priority: %i", xPortGetCoreID(), uxTaskPriorityGet(NULL));
 
   while ((1))
   {
     StaticJsonDocument<96> doc;
 
     DeserializationError error = deserializeJson(doc, Remote);
-          Remote.println("TEST");
+    // Remote.println("TEST");
+    ESP_LOGE(TAG, "test_esp_log");
 
     if (error)
     {
-      Remote.print("deserializeJson() failed: ");
-      Remote.println(error.c_str());
+      ESP_LOGE(TAG, "deserializeJson() failed: %s", error.c_str());
     }
     else
     {
       JsonObject obj = doc.as<JsonObject>();
 
-      if (obj.containsKey("Open"))
+      if (obj.containsKey("SetPos"))
       {
-        bool Open_servoL = doc["Open"]["servoL"]; // false
-        bool Open_servoR = doc["Open"]["servoR"]; // false
-        Remote.print("OpenL: ");
-        Remote.println(Open_servoL);
-          Remote.print("OpenR: ");
-        Remote.println(Open_servoR);
-        // if (Open_servoL)
-        //   servoLOpenCallback();
-        // else
-        //   servoLCloseCallback();
+        int pos = doc["SetPos"];
+        ESP_LOGI(TAG, "Received SetPos command with value: %i", pos);
+        MeshDeployController::MDS_queue_message_t mess = {
+            .command = MDS::command::GO_TO,
+            .value = pos};
+        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+      }
+      else if (obj.containsKey("Move"))
+      {
+         int val = doc["Move"];
+        ESP_LOGI(TAG, "Received Move command with value: %i", val);
+        MeshDeployController::MDS_queue_message_t mess = {
+            .command = MDS::command::MOVE,
+            .value = val};
+        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+      }
+       else if (obj.containsKey("Home"))
+      {
+        ESP_LOGI(TAG, "Received Home command");
+        MeshDeployController::MDS_queue_message_t mess = {
+            .command = MDS::command::HOME,
+            };
+        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+      }
+       else if (obj.containsKey("Deploy"))
+      {
+         
+        ESP_LOGI(TAG, "Received Deploy command");
+        MeshDeployController::MDS_queue_message_t mess = {
+            .command = MDS::command::DEPLOY,
+            };
+        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+      }
+       else if (obj.containsKey("Stop"))
+      {
+        ESP_LOGI(TAG, "Received Stop command");
+        MeshDeployController::MDS_queue_message_t mess = {
+            .command = MDS::command::STOP,
+            .value = 0};
+        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+      }
 
-        // if (Open_servoR)
-        //   servoROpenCallback();
-        // else
-        //   servoRCloseCallback();
-      }
-      else if (obj.containsKey("PWM"))
-      {
-        // int PWM_servoL = doc["PWM"]["servoL"]; // 1234
-        // int PWM_servoR = doc["PWM"]["servoR"]; // 1234
-        // servoLSetCallback(PWM_servoL);
-        // servoRSetCallback(PWM_servoR);
-      }
+
+
     }
-    
   }
 }
 
@@ -201,13 +202,28 @@ void setup()
   Remote.print(xPortGetCoreID());
   Remote.print(" with priority: ");
   Remote.println(uxTaskPriorityGet(NULL));
+  // ESP_LOGD(TAG,"ENDSTOP_L_BOT_PIN: %i | ENDSTOP_L_TOP_PIN: %i",endstop_l_bot.ENDSTOP_PIN, endstop_l_top.ENDSTOP_PIN);
 
-  xTaskCreatePinnedToCore(sendHeartBeat, "sendHeartbeat", 2048, NULL, 2, NULL, app_cpu);
+  mds.begin(MOTOR_STEPS, MICROSTEPS, DIR, STEP, ENABLE, ENDSTOP_L_TOP, ENDSTOP_L_BOT);
+
+  // xTaskCreatePinnedToCore(sendHeartBeat, "sendHeartbeat", 2048, NULL, 2, NULL, app_cpu);
   xTaskCreatePinnedToCore(receiveCommands, "receiveCommands", 2048, NULL, 1, NULL, app_cpu);
-  vTaskDelete(NULL);
+  // vTaskDelete(NULL);
 }
 
 void loop()
 {
+  ESP_LOGI(TAG, "Free heap memory [Bytes]: %i", xPortGetFreeHeapSize());
+  // ESP_LOGI(TAG,"GPIO 15 state: %i | GPIO 02 state: %i",digitalRead(15),digitalRead(2));
 
+  ESP_LOGI(TAG, "Position: %i", mds.pos_linear);
+  ESP_LOGI(TAG, "State: %i", mds.state);
+
+  vTaskDelay(1000 / portTICK_PERIOD_MS);
+  //   MeshDeployController::MDS_queue_message_t mds_queue_mess =
+  //   {.command = MDS::command::LOWER,
+  //     .value = 37};
+  //   xQueueSend(mds.mds_command_queue,&mds_queue_mess,1000/portTICK_PERIOD_MS);
+
+  // vTaskDelay(500/portTICK_PERIOD_MS);
 }
