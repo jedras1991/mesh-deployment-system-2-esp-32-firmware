@@ -82,7 +82,7 @@ std::string command;
 std::map<std::string, void (*)()> commandToCallbackMap;
 
 Preferences flash;
-MeshDeployController mds;
+MeshDeployController mdsL;
 
 String uuidS;
 
@@ -93,11 +93,18 @@ void sendHeartBeat(void *parameter)
   Remote.print(" with priority: ");
   Remote.println(uxTaskPriorityGet(NULL));
 
-  StaticJsonDocument<64> doc;
+  StaticJsonDocument<192> doc;
   while (1)
   {
+    doc["Heartbeat"]["device"] = "Mesh Deploy System";
+    doc["Heartbeat"]["uuid"] = uuidS;
 
-    doc["Heartbeat"] = uuidS;
+    doc["Heartbeat"]["stateL"] = mdsL.state;
+    doc["Heartbeat"]["posL"] = mdsL.pos_linear;
+    // doc["Heartbeat"]["stateR"] = mdsR.state;
+    // doc["Heartbeat"]["posR"] = mdsR.pos_linear;
+
+
     String hb;
     serializeJson(doc, hb);
     hb.concat("\r\n");
@@ -133,7 +140,7 @@ void receiveCommands(void *parameter)
         MeshDeployController::MDS_queue_message_t mess = {
             .command = MDS::command::GO_TO,
             .value = pos};
-        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+        xQueueSend(mdsL.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
       }
       else if (obj.containsKey("Move"))
       {
@@ -142,7 +149,7 @@ void receiveCommands(void *parameter)
         MeshDeployController::MDS_queue_message_t mess = {
             .command = MDS::command::MOVE,
             .value = val};
-        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+        xQueueSend(mdsL.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
       }
        else if (obj.containsKey("Home"))
       {
@@ -150,7 +157,7 @@ void receiveCommands(void *parameter)
         MeshDeployController::MDS_queue_message_t mess = {
             .command = MDS::command::HOME,
             };
-        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+        xQueueSend(mdsL.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
       }
        else if (obj.containsKey("Deploy"))
       {
@@ -159,7 +166,7 @@ void receiveCommands(void *parameter)
         MeshDeployController::MDS_queue_message_t mess = {
             .command = MDS::command::DEPLOY,
             };
-        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+        xQueueSend(mdsL.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
       }
        else if (obj.containsKey("Stop"))
       {
@@ -167,7 +174,7 @@ void receiveCommands(void *parameter)
         MeshDeployController::MDS_queue_message_t mess = {
             .command = MDS::command::STOP,
             .value = 0};
-        xQueueSend(mds.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+        xQueueSend(mdsL.mds_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
       }
 
 
@@ -204,9 +211,9 @@ void setup()
   Remote.println(uxTaskPriorityGet(NULL));
   // ESP_LOGD(TAG,"ENDSTOP_L_BOT_PIN: %i | ENDSTOP_L_TOP_PIN: %i",endstop_l_bot.ENDSTOP_PIN, endstop_l_top.ENDSTOP_PIN);
 
-  mds.begin(MOTOR_STEPS, MICROSTEPS, DIR, STEP, ENABLE, ENDSTOP_L_TOP, ENDSTOP_L_BOT);
+  mdsL.begin(MOTOR_STEPS, MICROSTEPS, DIR, STEP, ENABLE, ENDSTOP_L_TOP, ENDSTOP_L_BOT);
 
-  // xTaskCreatePinnedToCore(sendHeartBeat, "sendHeartbeat", 2048, NULL, 2, NULL, app_cpu);
+  xTaskCreatePinnedToCore(sendHeartBeat, "sendHeartbeat", 2048, NULL, 2, NULL, app_cpu);
   xTaskCreatePinnedToCore(receiveCommands, "receiveCommands", 2048, NULL, 1, NULL, app_cpu);
   // vTaskDelete(NULL);
 }
@@ -216,8 +223,8 @@ void loop()
   ESP_LOGI(TAG, "Free heap memory [Bytes]: %i", xPortGetFreeHeapSize());
   // ESP_LOGI(TAG,"GPIO 15 state: %i | GPIO 02 state: %i",digitalRead(15),digitalRead(2));
 
-  ESP_LOGI(TAG, "Position: %i", mds.pos_linear);
-  ESP_LOGI(TAG, "State: %i", mds.state);
+  // ESP_LOGI(TAG, "Position: %i", mds.pos_linear);
+  // ESP_LOGI(TAG, "State: %i", mds.state);
 
   vTaskDelay(1000 / portTICK_PERIOD_MS);
   //   MeshDeployController::MDS_queue_message_t mds_queue_mess =

@@ -76,7 +76,7 @@ typedef struct MDS_queue_message{
 }MDS_queue_message_t;
 
 std::unique_ptr<DRV8825> driver;
-int16_t pos_linear; //mm
+int16_t pos_linear = 0; //mm
 
 bool home_endstop_state;
 bool fork_endstop_state;
@@ -111,8 +111,8 @@ static const uint8_t mds_command_queue_len = 5;
 
 
 
-int32_t pos_angular; //degrees
-int32_t target_pos_angular;
+int32_t pos_angular = 0; //degrees
+int32_t target_pos_angular = 0;
 
 
 };

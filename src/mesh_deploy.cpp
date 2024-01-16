@@ -55,7 +55,7 @@ void MeshDeployController::setPosLinear(int16_t position)
 void MeshDeployController::setPosAngular(int32_t angular_pos)
 {
 
-    int16_t distance_tt = angular_pos - pos_angular;
+    int32_t distance_tt = angular_pos - pos_angular;
     if (distance_tt > 0 and homed == false)
         return;
     target_pos_angular = angular_pos;
@@ -84,18 +84,32 @@ void MeshDeployController::moveAngular(int32_t distance)
         target_pos_angular += distance;
     if (state != MDS::MDS_State::HOMING)
         state = MDS::MDS_State::MOVING;
+    
+    driver->enable();
     driver->startRotate(distance);
 }
 
 void MeshDeployController::home()
-{
+{   
+    if (digitalRead(ENDSTOP_TOP) == LOW)
+       { state = MDS::MDS_State::HOMED;
+        homed = true;
+        pos_angular=0;
+    pos_linear = pos_angular / deg_per_mm;
+    target_pos_angular = pos_angular;
+
+       }
+    else
+    {
+
     state = MDS::MDS_State::HOMING;
     moveLinear(-130);
+    }
 }
 
 void MeshDeployController::deploy()
 {
-
+    load_present = !digitalRead(ENDSTOP_BOT);
     if (homed && load_present)
     {
         deploy_f = true;
@@ -119,6 +133,8 @@ void MeshDeployController::stop(int32_t value)
 {
 
     long steps_rem = driver->stop();
+    driver->disable();
+
     if (value)
     {
         pos_angular = 0;
@@ -161,6 +177,12 @@ ARDUINO_ISR_ATTR void MeshDeployController::endstop_isr(void *arg)
             mess.value = 0;
             endstop_st->mds->deploy_f == false;
             xQueueSendToFrontFromISR(endstop_st->mds->mds_command_queue, &mess, NULL);
+
+            mess.command = MDS::command::MOVE;
+            mess.value = 4;
+            xQueueSendFromISR(endstop_st->mds->mds_command_queue, &mess, NULL);
+
+            
         }
     }
 }
@@ -176,8 +198,10 @@ void MeshDeployController::loop()
     driver->setSpeedProfile(driver->LINEAR_SPEED, 250, 250);
 
     driver->enable();
+    vTaskDelay(100);
+    driver->disable();
 
-    moveLinear(-100);
+   // moveLinear(-100);
     // driver->startRotate(-100*360/0.8);
     // bool state = 0;
 
@@ -191,9 +215,13 @@ void MeshDeployController::loop()
         if (state == MDS::MDS_State::MOVING)
         {
             if (is == 0 && pos_linear != 0)
-                state = MDS::MDS_State::NORMAL;
+                {state = MDS::MDS_State::NORMAL;
+                driver->disable();
+                }
             else if (is == 0 && pos_linear == 0)
-                state = MDS::MDS_State::HOMED;
+         {       state = MDS::MDS_State::HOMED;
+                driver->disable();
+        }
         }
 
         // if(is==0)
@@ -239,10 +267,13 @@ void MeshDeployController::loop()
                 break;
             case MDS::command::CARGO_CHNG:
                 if (mds_queue_mess.value)
-                    state = MDS::MDS_State::LOAD_N_PRESENT;
+                    {state = MDS::MDS_State::LOAD_N_PRESENT;
+                load_present = false;
+                    }
                 else
-                    state = MDS::MDS_State::LOAD_PRESENT;
-
+                   { state = MDS::MDS_State::LOAD_PRESENT;
+                load_present = true;
+            }
             default:
                 break;
             }
