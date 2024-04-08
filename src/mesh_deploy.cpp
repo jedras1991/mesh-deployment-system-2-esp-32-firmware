@@ -153,6 +153,7 @@ ARDUINO_ISR_ATTR void MeshDeployController::endstop_isr(void *arg)
     MeshDeployController::endstop_isr_st_t *endstop_st = static_cast<MeshDeployController::endstop_isr_st_t *>(arg);
 
     //   ESP_LOGD(TAG,"Interrupt caused by pin: %i", endstop_st->ENDSTOP_PIN);
+    
 
     if (endstop_st->ENDSTOP_PIN == endstop_st->mds->ENDSTOP_TOP && digitalRead(endstop_st->mds->ENDSTOP_TOP) == LOW) // if home endstop hit stop the motor
     {
@@ -175,7 +176,7 @@ ARDUINO_ISR_ATTR void MeshDeployController::endstop_isr(void *arg)
         {
             mess.command = MDS::command::STOP;
             mess.value = 0;
-            endstop_st->mds->deploy_f == false;
+            endstop_st->mds->deploy_f = false;
             xQueueSendToFrontFromISR(endstop_st->mds->mds_command_queue, &mess, NULL);
 
             mess.command = MDS::command::MOVE;
